@@ -1,0 +1,98 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>QuietInvoice — private invoices for freelancers</title>
+<style>body{font-family:Georgia,serif;background:#0e1116;color:#e8e4d8;margin:0;padding:32px}main{max-width:880px;margin:auto}
+h1{font-size:44px;margin:0}h1 em{color:#7ee2b8}.sub{color:#9aa3ad;font-family:sans-serif;line-height:1.55}
+.card{background:#161b22;border:1px solid #2a313b;border-radius:16px;padding:22px;margin:18px 0;font-family:sans-serif}
+label{display:block;margin:10px 0 4px;color:#9aa3ad;font-size:13px}input,select,textarea{width:100%;padding:10px;border-radius:8px;border:1px solid #2a313b;background:#0e1116;color:#fff;box-sizing:border-box}
+button{background:#7ee2b8;color:#06281a;border:0;padding:12px 20px;border-radius:10px;font-weight:700;cursor:pointer;margin:14px 8px 0 0}
+button.ghost{background:transparent;color:#7ee2b8;border:1px solid #7ee2b8}
+.red{color:#ff7b72}.yellow{color:#e3b341}.green{color:#7ee2b8}table{width:100%;border-collapse:collapse}td,th{padding:8px;border-bottom:1px solid #2a313b;text-align:left}
+pre{white-space:pre-wrap;word-break:break-all;background:#0e1116;padding:14px;border-radius:10px}.tag{font-size:12px;border:1px solid #7ee2b8;color:#7ee2b8;border-radius:20px;padding:2px 10px;font-family:sans-serif}
+.score{font-size:34px;font-weight:700}.grid{display:grid;grid-template-columns:1fr 1fr;gap:0 18px}@media(max-width:640px){.grid{grid-template-columns:1fr}}</style></head><body><main>
+<span class="tag">DEMO — no real funds, no keys leave this page</span>
+<h1>Quiet<em>Invoice</em></h1>
+<p class="sub">Every freelancer paid onchain publishes their rate card to the world: one address reveals every client, every amount, the whole balance. QuietInvoice turns a payment request into a <b>private invoice</b> — a pre-flight privacy-leak check, shielded settlement via AnomaPay, and receipts you disclose selectively. Prove one payment without exposing your whole history.</p>
+
+<div class="card"><h2>1 · Build the invoice</h2>
+<button class="ghost" onclick="preset('leaky')">Preset: leaky invoice</button>
+<button class="ghost" onclick="preset('fixed')">Preset: fixes applied</button>
+<div class="grid"><div>
+<label>Payer</label><input id="payer" value="Client A">
+<label>Amount (USDC)</label><input id="amount" type="number" value="750" step="0.01">
+<label>Memo</label><input id="memo" value="GEO audit">
+<label>Due date</label><input id="date" type="date" value="2027-01-10">
+</div><div>
+<label>Amount shielded into the pool</label><input id="shield" type="number" value="750">
+<label>Amount withdrawn</label><input id="withdraw" type="number" value="750">
+<label>Hours between shielding and withdrawing</label><input id="hours" type="number" value="0.5" step="0.25">
+<label>Payments batched into the withdrawal</label><input id="batch" type="number" value="1">
+</div></div>
+<label><input type="checkbox" id="pub" checked style="width:auto"> Receiving address is publicly linked to me</label>
+<label><input type="checkbox" id="reuse" checked style="width:auto"> Same Pay Address reused across clients</label>
+<label><input type="checkbox" id="wpub" checked style="width:auto"> Withdraw straight to my public wallet</label>
+<label><input type="checkbox" id="linkpub" style="width:auto"> Invoice link is public / indexable</label>
+<label>Receipt disclosure</label><select id="level"><option value="paid_only">Paid only</option><option value="amount_date">Amount + date</option><option value="full" selected>Full invoice</option></select>
+<button onclick="run()">Run privacy-leak check</button></div>
+
+<div class="card"><h2>2 · Privacy-leak check <span class="score" id="score"></span></h2><div id="out"></div>
+<p class="sub">13 deterministic rules (amount / timing / address / memo / disclosure). Same engine as <code>privacy_check.py</code>, covered by unit tests.</p></div>
+
+<div class="card"><h2>3 · Who can see what</h2><table><tr><th></th><th>Invoice</th><th>Amount</th><th>Your balance</th><th>Other clients</th></tr>
+<tr><td>Payer</td><td>✓</td><td>✓</td><td>—</td><td>—</td></tr><tr><td>You</td><td>✓</td><td>✓</td><td>✓</td><td>✓</td></tr>
+<tr><td>Public</td><td>—</td><td>—</td><td>—</td><td>—</td></tr><tr><td>Auditor w/ receipt</td><td>disclosed fields only</td><td>if disclosed</td><td>—</td><td>—</td></tr></table>
+<p class="sub">Honest boundary: shielded transfers stay between parties; pool entry/exit are publicly visible. Controlled disclosure, not anonymity.</p></div>
+
+<div class="card"><h2>4 · Pay Address check</h2>
+<label>Paste an AnomaPay Pay Address</label><textarea id="payaddr" rows="3" placeholder="184-character Base64URL string from the AnomaPay SDK"></textarea>
+<button onclick="checkAddr()">Check format</button><p id="addrOut" class="sub"></p>
+<p class="sub">This page does a format pre-check only (length + charset). Real validation — CRC32 checksum and key decode — runs through the published SDK: <code>npm run sdk-check</code> in the repo generates a keyring, encodes a Pay Address and verifies tamper rejection with <code>@anomaorg/anoma-app-sdk@2.0.1</code>.</p></div>
+
+<div class="card"><h2>5 · Selective-disclosure receipt</h2><pre id="receipt">—</pre>
+<button onclick="download('json')">Download receipt .json</button>
+<button class="ghost" onclick="download('md')">Download receipt .md</button>
+<p class="sub">The commitment is a SHA-256 hash of the full invoice: an auditor can verify the receipt against the invoice you choose to show, while undisclosed fields stay private. Settlement step: AnomaPay shielded transfer (mint → transfer → burn). The identity layer above is real SDK; backend/indexer settlement needs Heliax-issued credentials, so this demo never fakes a chain transaction or a tx hash.</p></div>
+</main><script>
+const $=id=>document.getElementById(id);
+async function sha(s){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}
+let lastReceipt=null;
+function preset(kind){const leaky=kind==='leaky';
+ amount.value=750;shield.value=leaky?750:900;withdraw.value=leaky?750:500;hours.value=leaky?0.5:48;batch.value=leaky?1:4;
+ pub.checked=reuse.checked=wpub.checked=leaky;linkpub.checked=false;level.value=leaky?'full':'amount_date';run()}
+async function run(){const a=+amount.value,f=[];
+ const add=(s,t,x)=>f.push([s,t,x]);
+ if(pub.checked)add('red','Receiving address is publicly linked to your identity','Use a fresh AnomaPay Pay Address for this invoice.');
+ if(reuse.checked)add('red','Same Pay Address reused across clients','One Pay Address per client (or per invoice).');
+ if(+shield.value===a)add('red','Shield amount exactly equals invoice amount','Exact-amount matching links pool entry to this invoice. Shield a different, larger amount.');
+ if(/[\w.+-]+@[\w-]+\.[\w.]+|t\.me\/|@[A-Za-z0-9_]{3,}/.test(memo.value))add('red','Memo contains contact/identity details','Keep emails and handles out of the memo — it travels with receipts.');
+ const h=+hours.value;
+ if(h<0.25)add('red','Withdraw within 15 minutes of shielding (timing correlation)','Wait, or batch with other payments.');
+ else if(h<2)add('yellow','Withdraw within 2h of shielding (timing correlation)','Delay withdrawal or batch payments.');
+ if(+withdraw.value===a)add('yellow','Withdraw amount exactly equals invoice amount','Vary the withdrawal amount.');
+ if(wpub.checked)add('yellow','Withdrawing straight to a public wallet','Withdraw to a fresh address instead.');
+ if(a!==Math.trunc(a))add('yellow','Distinctive non-round amount acts as a fingerprint','Odd-cent amounts are searchable; invoice round amounts where possible.');
+ if(linkpub.checked)add('yellow','Invoice link is public / indexable','Share the link only with the payer.');
+ if(+batch.value===1)add('yellow','Single unbatched withdrawal','Batch several payments so amounts and timing blur.');
+ if(level.value==='full')add('yellow','Full receipt disclosure selected','Share paid-only unless accounting needs more.');
+ if(!f.length)add('green','No obvious amount/timing/address leaks','Pool entry/exit remain visible — controlled disclosure, not anonymity.');
+ const sc=Math.max(0,100-f.reduce((n,x)=>n+(x[0]==='red'?30:x[0]==='yellow'?12:0),0));
+ score.textContent=sc+'/100';score.className='score '+(sc>=80?'green':sc>=50?'yellow':'red');
+ out.innerHTML=f.map(x=>`<p class="${x[0]}">● <b>${x[1]}</b><br><span style="color:#9aa3ad">${x[2]}</span></p>`).join('');
+ const inv={amount:a,currency:'USDC',date:date.value,payer:payer.value,memo:memo.value};
+ const commit=await sha(JSON.stringify(inv,Object.keys(inv).sort()));
+ const r={version:1,invoice_id:commit.slice(0,12),commitment:commit,level:level.value,paid:true};
+ if(level.value!=='paid_only'){r.amount=a;r.currency='USDC';r.date=inv.date}
+ if(level.value==='full'){r.payer=inv.payer;r.memo=inv.memo}
+ lastReceipt=r;receipt.textContent=JSON.stringify(r,null,2)}
+function checkAddr(){const v=payaddr.value.trim();
+ const ok=v.length===184&&/^[A-Za-z0-9_-]+$/.test(v);
+ addrOut.textContent=ok?'Format looks right (184-char Base64URL). Run npm run sdk-check for real CRC32 + key-decode validation before paying.':
+  `Not a Pay Address shape: ${v.length} chars (expected 184 Base64URL). Do not pay.`}
+function download(fmt){if(!lastReceipt)return;const r=lastReceipt;
+ const body=fmt==='json'?JSON.stringify(r,null,2):
+  `## QuietInvoice receipt ${r.invoice_id}\n\n- Status: PAID\n- Disclosure level: ${r.level}\n`+
+  (r.amount!==undefined?`- Amount: ${r.amount} ${r.currency} on ${r.date}\n`:'')+
+  (r.payer?`- Payer: ${r.payer}\n- Memo: ${r.memo}\n`:'')+
+  `- Commitment (SHA-256 of full invoice): ${r.commitment}\n`;
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([body],{type:'text/plain'}));
+ a.download=`quietinvoice-receipt-${r.invoice_id}.${fmt}`;a.click();URL.revokeObjectURL(a.href)}
+run()</script></body></html>
