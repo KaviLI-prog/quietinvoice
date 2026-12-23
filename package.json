@@ -1,0 +1,14 @@
+{
+  "name": "quietinvoice",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "Private invoices for freelancers: privacy-leak check + selective-disclosure receipts + AnomaPay Pay Address",
+  "scripts": {
+    "demo": "python3 demo.py",
+    "test": "python3 -m unittest -v",
+    "sdk-check": "node sdk-check.mjs"
+  },
+  "engines": { "node": ">=22" },
+  "dependencies": { "@anomaorg/anoma-app-sdk": "2.0.1" }
+}
